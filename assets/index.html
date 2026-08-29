@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MD Reader</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1f2328;
+    --muted: #656d76;
+    --border: #d1d9e0;
+    --sidebar-bg: #f6f8fa;
+    --rail-bg: #eaeef2;
+    --link: #0969da;
+    --code-bg: #f6f8fa;
+    --accent: #0969da;
+    --active-bg: rgba(9, 105, 218, 0.12);
+    --md-heading: #0550ae;
+    --md-strong: #953800;
+    --md-em: #6639ba;
+    --md-code: #116329;
+    --md-list-marker: #cf222e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #22272e;
+      --fg: #adbac7;
+      --muted: #768390;
+      --border: #444c56;
+      --sidebar-bg: #2d333b;
+      --rail-bg: #1c2128;
+      --link: #6cb6ff;
+      --code-bg: #2d333b;
+      --accent: #6cb6ff;
+      --active-bg: rgba(108, 182, 255, 0.1);
+      --md-heading: #6cb6ff;
+      --md-strong: #e0823d;
+      --md-em: #b083f0;
+      --md-code: #8ddb8c;
+      --md-list-marker: #e5534b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #22272e;
+    --fg: #adbac7;
+    --muted: #768390;
+    --border: #444c56;
+    --sidebar-bg: #2d333b;
+    --rail-bg: #1c2128;
+    --link: #6cb6ff;
+    --code-bg: #2d333b;
+    --accent: #6cb6ff;
+    --active-bg: rgba(108, 182, 255, 0.1);
+    --md-heading: #6cb6ff;
+    --md-strong: #e0823d;
+    --md-em: #b083f0;
+    --md-code: #8ddb8c;
+    --md-list-marker: #e5534b;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  #app {
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ---------- icon rail + file panel ---------- */
+  #sidebar {
+    display: flex;
+    flex-shrink: 0;
+    height: 100%;
+  }
+  #rail {
+    width: 44px;
+    flex-shrink: 0;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0;
+    gap: 6px;
+  }
+  #rail-logo {
+    font-size: 16px;
+    margin-bottom: 4px;
+    opacity: 0.85;
+  }
+  #rail-spacer { flex: 1; }
+  .rail-btn {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    font-size: 15px;
+    line-height: 1;
+    color: var(--fg);
+    padding: 0;
+    position: relative;
+    font-family: inherit;
+  }
+  .rail-btn:hover { background: var(--border); }
+  .rail-btn.active {
+    background: var(--active-bg);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  #file-count-badge {
+    position: absolute;
+    bottom: -3px;
+    right: -3px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 2px;
+    border-radius: 7px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 9px;
+    line-height: 13px;
+    text-align: center;
+    display: none;
+  }
+  input[type="file"] { display: none; }
+
+  #file-panel {
+    width: 240px;
+    flex-shrink: 0;
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--border);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #file-panel.open { display: flex; }
+  #file-panel-header {
+    padding: 10px 12px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  #file-search-wrap {
+    position: relative;
+    padding: 0 10px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  #file-search {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 24px 5px 8px;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+  }
+  #file-search:focus {
+    border-color: var(--accent);
+  }
+  #file-search-clear {
+    display: none;
+    position: absolute;
+    right: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 13px;
+    padding: 2px 4px;
+    line-height: 1;
+  }
+  #file-search-clear.visible { display: block; }
+  #file-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px;
+  }
+  .file-item {
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--fg);
+    margin-bottom: 1px;
+  }
+  .file-item:hover {
+    background: var(--border);
+  }
+  .file-item.active {
+    background: var(--active-bg);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .file-item.has-snippet {
+    padding: 10px 12px;
+    margin-bottom: 4px;
+    border: 1px solid var(--border);
+  }
+  .file-item.has-snippet:hover {
+    border-color: var(--accent);
+  }
+  .file-item.has-snippet.active {
+    border-color: var(--accent);
+  }
+  .file-item-name {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .file-item.has-snippet .file-item-name {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .file-item-snippet {
+    margin-top: 5px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.45;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    white-space: normal;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+  .file-item.active .file-item-snippet { color: inherit; opacity: 0.8; }
+  .file-item-snippet mark {
+    background: none;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .file-item-match-count {
+    margin-top: 4px;
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    opacity: 0.75;
+  }
+  #empty-state {
+    padding: 16px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  #status {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 6px 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* ---------- main / split view ---------- */
+  #main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+  #path-bar {
+    display: none;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px 6px 16px;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    color: var(--muted);
+    background: var(--sidebar-bg);
+    border-bottom: 1px solid var(--border);
+  }
+  #path-bar.visible { display: flex; }
+  #path-bar-text {
+    flex: 0 1 auto;
+    max-width: calc(100% - 40px);
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #path-copy-btn {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  #path-copy-btn:hover { background: var(--border); color: var(--fg); }
+  #path-copy-btn.copied { color: var(--accent); }
+  #copy-tooltip {
+    position: absolute;
+    top: 50%;
+    left: 100%;
+    transform: translateY(-50%) translateX(-3px);
+    margin-left: 6px;
+    padding: 3px 7px;
+    background: var(--fg);
+    color: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 4px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+  }
+  #copy-tooltip.visible {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+  }
+  #view-row {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    min-height: 0;
+  }
+  #dropzone {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
+    color: var(--muted);
+    text-align: center;
+    padding: 24px;
+  }
+  #dropzone.dragover {
+    background: var(--active-bg);
+  }
+  #editor-pane {
+    display: none;
+    flex: 1 1 50%;
+    min-width: 120px;
+    overflow: hidden;
+  }
+  #main.split #editor-pane { display: flex; }
+  #editor-gutter {
+    flex: none;
+    width: 46px;
+    overflow: hidden;
+    background: var(--code-bg);
+    color: var(--muted);
+    text-align: right;
+    padding: 20px 8px 20px 0;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre;
+    user-select: none;
+  }
+  #editor-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+  #editor-highlight {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 20px 24px;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre;
+    overflow: hidden;
+    pointer-events: none;
+    color: var(--fg);
+    background: transparent;
+  }
+  #editor-highlight code {
+    font: inherit;
+    background: none;
+    padding: 0;
+    color: inherit;
+  }
+  .md-heading { color: var(--md-heading); font-weight: 700; }
+  .md-strong { color: var(--md-strong); font-weight: 700; }
+  .md-em { color: var(--md-em); font-style: italic; }
+  .md-code { color: var(--md-code); background: var(--code-bg); border-radius: 3px; }
+  .md-link { color: var(--link); }
+  .md-quote { color: var(--muted); font-style: italic; }
+  .md-list-marker { color: var(--md-list-marker); font-weight: 700; }
+  .md-hr, .md-fence, .md-fenced { color: var(--muted); }
+  .md-strike { color: var(--muted); text-decoration: line-through; }
+  #editor {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border: none;
+    outline: none;
+    resize: none;
+    padding: 20px 24px;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre;
+    overflow: auto;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--fg);
+  }
+  #split-divider {
+    display: none;
+    flex: none;
+    width: 6px;
+    margin: 0 -3px;
+    cursor: col-resize;
+    background: transparent;
+    position: relative;
+    z-index: 2;
+  }
+  #split-divider::after {
+    content: "";
+    position: absolute;
+    top: 0; bottom: 0; left: 2px;
+    width: 2px;
+    background: var(--border);
+  }
+  #split-divider:hover::after, #split-divider.dragging::after {
+    background: var(--accent);
+  }
+  #main.split #split-divider { display: block; }
+  #content {
+    display: none;
+    flex: 1 1 50%;
+    min-width: 120px;
+    overflow-y: auto;
+  }
+  #content.visible { display: block; }
+  #content-inner {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 32px 40px 80px;
+    line-height: 1.6;
+  }
+  #content-inner h1, #content-inner h2 {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.3em;
+  }
+  #content-inner a { color: var(--link); }
+  #content-inner code {
+    background: var(--code-bg);
+    padding: 0.2em 0.4em;
+    border-radius: 6px;
+    font-size: 85%;
+  }
+  #content-inner pre {
+    background: var(--code-bg);
+    padding: 16px;
+    border-radius: 6px;
+    overflow-x: auto;
+  }
+  #content-inner pre code {
+    background: none;
+    padding: 0;
+  }
+  #content-inner blockquote {
+    border-left: 4px solid var(--border);
+    margin-left: 0;
+    padding: 0 1em;
+    color: var(--muted);
+  }
+  #content-inner table {
+    border-collapse: collapse;
+    width: 100%;
+    margin-bottom: 16px;
+  }
+  #content-inner th, #content-inner td {
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+  }
+  #content-inner img { max-width: 100%; }
+  #content-inner .mermaid {
+    display: flex;
+    justify-content: center;
+    overflow-x: auto;
+    margin: 16px 0;
+    background: none;
+  }
+  #content-inner .mermaid svg { max-width: 100%; height: auto; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <div id="rail">
+      <div id="rail-logo" title="MD Reader">📖</div>
+      <button id="theme-toggle" class="rail-btn" title="Toggle dark mode">🌙</button>
+      <button id="open-file-btn" class="rail-btn" title="Open file(s)">📄</button>
+      <button id="open-folder-btn" class="rail-btn" title="Open folder">📁</button>
+      <button id="new-file-btn" class="rail-btn" title="New file (paste markdown)">📝</button>
+      <button id="edit-toggle" class="rail-btn" title="Edit / split view">✏️</button>
+      <button id="save-btn" class="rail-btn" title="Save current file" style="display:none;">💾</button>
+      <div id="rail-spacer"></div>
+      <button id="files-toggle" class="rail-btn" title="Toggle file list">
+        📚<span id="file-count-badge">0</span>
+      </button>
+      <input type="file" id="file-input" accept=".md,.markdown,.mdown,.mkd" multiple>
+      <input type="file" id="folder-input" webkitdirectory multiple>
+    </div>
+    <div id="file-panel">
+      <div id="file-panel-header">Files</div>
+      <div id="file-search-wrap">
+        <input type="text" id="file-search" placeholder="Search files or content…" autocomplete="off">
+        <button id="file-search-clear" title="Clear search">✕</button>
+      </div>
+      <div id="file-list">
+        <div id="empty-state">No files loaded yet. Open a file/folder, or drag &amp; drop .md files anywhere.</div>
+      </div>
+      <div id="status"></div>
+    </div>
+  </div>
+  <div id="main">
+    <div id="path-bar">
+      <span id="path-bar-text"></span>
+      <button id="path-copy-btn" title="Copy path">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+        </svg>
+        <span id="copy-tooltip">Copied!</span>
+      </button>
+    </div>
+    <div id="view-row">
+      <div id="dropzone">
+        <div style="font-size:40px;">📄</div>
+        <div>Drag &amp; drop a README.md or other .md file here<br>or use the icons on the left.</div>
+        <div style="font-size:11px;">If served over http(s), this page will also try to auto-load README.md from the same folder.</div>
+      </div>
+      <div id="editor-pane">
+        <div id="editor-gutter">1</div>
+        <div id="editor-wrap">
+          <pre id="editor-highlight"><code></code></pre>
+          <textarea id="editor" spellcheck="false" placeholder="Type Markdown here..."></textarea>
+        </div>
+      </div>
+      <div id="split-divider" title="Drag to resize"></div>
+      <div id="content"><div id="content-inner"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const fileInput = document.getElementById('file-input');
+  const folderInput = document.getElementById('folder-input');
+  const filePanel = document.getElementById('file-panel');
+  const fileListEl = document.getElementById('file-list');
+  const emptyState = document.getElementById('empty-state');
+  const dropzone = document.getElementById('dropzone');
+  const mainEl = document.getElementById('main');
+  const contentEl = document.getElementById('content');
+  const contentInner = document.getElementById('content-inner');
+  const pathBar = document.getElementById('path-bar');
+  const pathBarText = document.getElementById('path-bar-text');
+  const pathCopyBtn = document.getElementById('path-copy-btn');
+  const copyTooltip = document.getElementById('copy-tooltip');
+  const editorPane = document.getElementById('editor-pane');
+  const editor = document.getElementById('editor');
+  const editorGutter = document.getElementById('editor-gutter');
+  const editorHighlight = document.getElementById('editor-highlight');
+  const editorHighlightCode = editorHighlight.querySelector('code');
+  const splitDivider = document.getElementById('split-divider');
+  const statusEl = document.getElementById('status');
+  const themeToggle = document.getElementById('theme-toggle');
+  const editToggle = document.getElementById('edit-toggle');
+  const saveBtn = document.getElementById('save-btn');
+  const filesToggle = document.getElementById('files-toggle');
+  const fileCountBadge = document.getElementById('file-count-badge');
+  const fileSearch = document.getElementById('file-search');
+  const fileSearchClear = document.getElementById('file-search-clear');
+  const openFileBtn = document.getElementById('open-file-btn');
+  const openFolderBtn = document.getElementById('open-folder-btn');
+  const newFileBtn = document.getElementById('new-file-btn');
+
+  const supportsFSAccess = typeof window.showOpenFilePicker === 'function';
+  const supportsSaveAccess = typeof window.showSaveFilePicker === 'function';
+  const supportsDirPicker = typeof window.showDirectoryPicker === 'function';
+
+  // name -> { text, handle? } — handle is a FileSystemFileHandle when the
+  // browser's File System Access API was used to open/drop the file.
+  const files = new Map();
+  let activeName = null;
+  let splitMode = false;
+  let filePanelOpen = false;
+  let autoManagePanel = true; // stops once the user manually toggles 📚 or edit forces it shut
+  let editAutoClosedOnce = false;
+
+  marked.setOptions({ gfm: true, breaks: false });
+
+  // ---------- theme ----------
+  function systemPrefersDark() {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  function isDarkActive() {
+    const explicit = document.documentElement.getAttribute('data-theme');
+    return explicit ? explicit === 'dark' : systemPrefersDark();
+  }
+  function applyThemeIcon() {
+    themeToggle.textContent = isDarkActive() ? '☀️' : '🌙';
+  }
+  function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem('mdr-theme'); } catch (_) { /* ignore */ }
+    if (saved === 'light' || saved === 'dark') {
+      document.documentElement.setAttribute('data-theme', saved);
+    }
+    applyThemeIcon();
+  }
+  themeToggle.addEventListener('click', () => {
+    const next = isDarkActive() ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('mdr-theme', next); } catch (_) { /* ignore */ }
+    applyThemeIcon();
+    // Mermaid bakes colors into the SVG at render time, so re-render to match.
+    if (activeName) renderPreview(files.get(activeName).text);
+  });
+  initTheme();
+
+  // ---------- file panel ----------
+  function setFilePanelOpen(open) {
+    filePanelOpen = open;
+    filePanel.classList.toggle('open', open);
+    filesToggle.classList.toggle('active', open);
+  }
+  filesToggle.addEventListener('click', () => {
+    autoManagePanel = false;
+    setFilePanelOpen(!filePanelOpen);
+  });
+
+  function syncPanelForFileCount() {
+    if (!autoManagePanel) return;
+    setFilePanelOpen(files.size >= 2);
+  }
+
+  function updateFileCountBadge() {
+    fileCountBadge.textContent = String(files.size);
+    fileCountBadge.style.display = files.size > 0 ? 'block' : 'none';
+  }
+
+  // ---------- rendering ----------
+  const hasMermaid = typeof window.mermaid !== 'undefined';
+
+  async function renderMermaidBlocks() {
+    if (!hasMermaid) return;
+    const blocks = [...contentInner.querySelectorAll('code.language-mermaid')];
+    if (!blocks.length) return;
+    mermaid.initialize({ startOnLoad: false, theme: isDarkActive() ? 'dark' : 'default' });
+    blocks.forEach(code => {
+      const div = document.createElement('div');
+      div.className = 'mermaid';
+      div.textContent = code.textContent;
+      (code.closest('pre') || code).replaceWith(div);
+    });
+    try {
+      await mermaid.run({ nodes: contentInner.querySelectorAll('.mermaid') });
+    } catch (_) { /* leave failed diagrams as mermaid's own error output */ }
+  }
+
+  function renderPreview(text) {
+    contentInner.innerHTML = marked.parse(text || '');
+    contentEl.classList.add('visible');
+    renderMermaidBlocks();
+  }
+
+  // Lightweight regex-based Markdown syntax colouring for the raw editor
+  // (structural line rules first, then inline rules on the remaining text).
+  function highlightInline(escapedText) {
+    let s = escapedText;
+    s = s.replace(/(`+)([^`\n]+?)\1/g, m => `<span class="md-code">${m}</span>`);
+    s = s.replace(/(!?\[[^\]\n]*\]\([^)\n]*\))/g, m => `<span class="md-link">${m}</span>`);
+    s = s.replace(/(\*\*|__)([^*_\n]+?)\1/g, m => `<span class="md-strong">${m}</span>`);
+    s = s.replace(/(~~)([^~\n]+?)\1/g, m => `<span class="md-strike">${m}</span>`);
+    s = s.replace(/(\*|_)([^*_\n]+?)\1/g, m => `<span class="md-em">${m}</span>`);
+    return s;
+  }
+
+  let mdFenceOpen = false;
+  function highlightMarkdownLine(rawLine) {
+    const escaped = escapeHtml(rawLine);
+    if (/^\s*(```|~~~)/.test(rawLine)) {
+      mdFenceOpen = !mdFenceOpen;
+      return `<span class="md-fence">${escaped}</span>`;
+    }
+    if (mdFenceOpen) return `<span class="md-fenced">${escaped}</span>`;
+    let m;
+    if ((m = escaped.match(/^(#{1,6}\s+)([\s\S]*)$/))) {
+      return `<span class="md-heading">${m[1]}${highlightInline(m[2])}</span>`;
+    }
+    if ((m = escaped.match(/^((?:&gt;\s?)+)([\s\S]*)$/))) {
+      return `<span class="md-quote">${m[1]}${highlightInline(m[2])}</span>`;
+    }
+    if ((m = escaped.match(/^(\s*)([-*+]|\d+\.)(\s+)([\s\S]*)$/))) {
+      return `${m[1]}<span class="md-list-marker">${m[2]}</span>${m[3]}${highlightInline(m[4])}`;
+    }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(rawLine)) {
+      return `<span class="md-hr">${escaped}</span>`;
+    }
+    return highlightInline(escaped);
+  }
+
+  function highlightMarkdown(rawText) {
+    mdFenceOpen = false;
+    return rawText.split('\n').map(highlightMarkdownLine).join('\n');
+  }
+
+  function updateHighlight() {
+    editorHighlightCode.innerHTML = highlightMarkdown(editor.value) + '\n';
+  }
+
+  function updateGutter() {
+    const lineCount = editor.value.length ? editor.value.split('\n').length : 1;
+    let out = '';
+    for (let i = 1; i <= lineCount; i++) out += i + '\n';
+    editorGutter.textContent = out;
+  }
+  editor.addEventListener('scroll', () => {
+    editorGutter.scrollTop = editor.scrollTop;
+    editorHighlight.scrollTop = editor.scrollTop;
+    editorHighlight.scrollLeft = editor.scrollLeft;
+  });
+
+  function render(name) {
+    const entry = files.get(name);
+    if (!entry) return;
+    activeName = name;
+    dropzone.style.display = 'none';
+    renderPreview(entry.text);
+    editor.value = entry.text;
+    updateGutter();
+    updateHighlight();
+    pathBarText.textContent = name;
+    pathBar.classList.add('visible');
+    saveBtn.style.display = splitMode ? 'flex' : 'none';
+    highlightActive();
+  }
+
+  pathCopyBtn.addEventListener('click', async () => {
+    if (!activeName) return;
+    try {
+      await navigator.clipboard.writeText(activeName);
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = activeName;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) { /* ignore */ }
+      ta.remove();
+    }
+    pathCopyBtn.classList.add('copied');
+    copyTooltip.classList.add('visible');
+    clearTimeout(pathCopyBtn._resetTimer);
+    pathCopyBtn._resetTimer = setTimeout(() => {
+      pathCopyBtn.classList.remove('copied');
+      copyTooltip.classList.remove('visible');
+    }, 1200);
+  });
+
+  function highlightActive() {
+    [...fileListEl.querySelectorAll('.file-item')].forEach(el => {
+      el.classList.toggle('active', el.dataset.name === activeName);
+    });
+  }
+
+  function addFile(name, text, handle) {
+    const isNew = !files.has(name);
+    files.set(name, { text, handle });
+    if (isNew) {
+      rebuildList();
+      updateFileCountBadge();
+      syncPanelForFileCount();
+    }
+    if (!activeName) render(name);
+  }
+
+  // ---------- fuzzy filename + content search ----------
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  // Classic subsequence fuzzy scorer: all query chars must appear in target,
+  // in order (case-insensitive). Higher score = better match.
+  function fuzzyScore(query, target) {
+    const q = query.toLowerCase();
+    const t = target.toLowerCase();
+    let qi = 0, score = 0, prevMatch = -1, firstMatch = -1;
+    for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+      if (t[ti] === q[qi]) {
+        if (firstMatch === -1) firstMatch = ti;
+        score += prevMatch === ti - 1 ? 3 : 1;
+        prevMatch = ti;
+        qi++;
+      }
+    }
+    if (qi < q.length) return null;
+    score += Math.max(0, 10 - firstMatch);
+    score -= t.length * 0.01;
+    return score;
+  }
+
+  function countOccurrences(text, query) {
+    const t = text.toLowerCase();
+    const q = query.toLowerCase();
+    let count = 0, pos = 0;
+    while (true) {
+      const i = t.indexOf(q, pos);
+      if (i === -1) break;
+      count++;
+      pos = i + q.length;
+    }
+    return count;
+  }
+
+  function findContentSnippet(text, query) {
+    const idx = text.toLowerCase().indexOf(query.toLowerCase());
+    if (idx === -1) return null;
+    const CONTEXT = 80;
+    const start = Math.max(0, idx - CONTEXT);
+    const end = Math.min(text.length, idx + query.length + CONTEXT);
+    let snippet = text.slice(start, end).replace(/\s+/g, ' ').trim();
+    if (start > 0) snippet = '…' + snippet;
+    if (end < text.length) snippet = snippet + '…';
+    const localIdx = snippet.toLowerCase().indexOf(query.toLowerCase());
+    const count = countOccurrences(text, query);
+    if (localIdx === -1) return { html: escapeHtml(snippet), count };
+    const before = escapeHtml(snippet.slice(0, localIdx));
+    const match = escapeHtml(snippet.slice(localIdx, localIdx + query.length));
+    const after = escapeHtml(snippet.slice(localIdx + query.length));
+    return { html: `${before}<mark>${match}</mark>${after}`, count };
+  }
+
+  function computeVisibleEntries(query) {
+    const q = query.trim();
+    const names = [...files.keys()];
+    if (!q) {
+      return names.sort().map(name => ({ name, snippetHtml: null }));
+    }
+    const results = [];
+    for (const name of names) {
+      const nameScore = fuzzyScore(q, name);
+      let snippetHtml = null;
+      let matchCount = 0;
+      if (q.length >= 2) {
+        const snip = findContentSnippet(files.get(name).text, q);
+        if (snip) { snippetHtml = snip.html; matchCount = snip.count; }
+      }
+      if (nameScore !== null || snippetHtml !== null) {
+        results.push({ name, nameScore, snippetHtml, matchCount });
+      }
+    }
+    results.sort((a, b) => {
+      const aHas = a.nameScore !== null, bHas = b.nameScore !== null;
+      if (aHas && bHas) return b.nameScore - a.nameScore;
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    return results;
+  }
+
+  function rebuildList() {
+    fileListEl.innerHTML = '';
+    if (files.size === 0) {
+      fileListEl.appendChild(emptyState);
+      return;
+    }
+    const query = fileSearch.value;
+    const entries = computeVisibleEntries(query);
+    if (entries.length === 0) {
+      const none = document.createElement('div');
+      none.id = 'empty-state';
+      none.textContent = `No files or content match "${query.trim()}".`;
+      fileListEl.appendChild(none);
+      return;
+    }
+    for (const { name, snippetHtml, matchCount } of entries) {
+      const el = document.createElement('div');
+      el.className = snippetHtml !== null ? 'file-item has-snippet' : 'file-item';
+      el.dataset.name = name;
+      el.title = name;
+      const nameDiv = document.createElement('div');
+      nameDiv.className = 'file-item-name';
+      nameDiv.textContent = name;
+      el.appendChild(nameDiv);
+      if (snippetHtml !== null) {
+        const snippetDiv = document.createElement('div');
+        snippetDiv.className = 'file-item-snippet';
+        snippetDiv.innerHTML = snippetHtml;
+        el.appendChild(snippetDiv);
+        if (matchCount > 1) {
+          const countDiv = document.createElement('div');
+          countDiv.className = 'file-item-match-count';
+          countDiv.textContent = `${matchCount} matches`;
+          el.appendChild(countDiv);
+        }
+      }
+      el.addEventListener('click', () => render(name));
+      fileListEl.appendChild(el);
+    }
+    highlightActive();
+  }
+
+  fileSearch.addEventListener('input', () => {
+    fileSearchClear.classList.toggle('visible', fileSearch.value.length > 0);
+    rebuildList();
+  });
+  fileSearchClear.addEventListener('click', () => {
+    fileSearch.value = '';
+    fileSearchClear.classList.remove('visible');
+    rebuildList();
+    fileSearch.focus();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    e.preventDefault();
+    setFilePanelOpen(true);
+    fileSearch.focus();
+  });
+
+  function isMarkdown(name) {
+    return /\.(md|markdown|mdown|mkd)$/i.test(name);
+  }
+
+  function readFileObjects(fileObjs) {
+    const list = [...fileObjs].filter(f => isMarkdown(f.name));
+    if (list.length === 0) {
+      statusEl.textContent = 'No .md files found in selection.';
+      return;
+    }
+    list.forEach(f => {
+      const reader = new FileReader();
+      reader.onload = () => addFile(f.webkitRelativePath || f.name, reader.result);
+      reader.readAsText(f);
+    });
+    statusEl.textContent = `Loaded ${list.length} file(s).`;
+  }
+
+  fileInput.addEventListener('change', e => readFileObjects(e.target.files));
+  folderInput.addEventListener('change', e => readFileObjects(e.target.files));
+
+  // Recursively add every .md file under a FileSystemHandle (file or directory),
+  // keeping the handle so Save can write straight back to it.
+  async function addFromHandle(handle, prefix) {
+    let count = 0;
+    if (handle.kind === 'file') {
+      if (isMarkdown(handle.name)) {
+        const file = await handle.getFile();
+        addFile(prefix + handle.name, await file.text(), handle);
+        count = 1;
+      }
+    } else if (handle.kind === 'directory') {
+      for await (const [childName, child] of handle.entries()) {
+        count += await addFromHandle(child, prefix + handle.name + '/');
+      }
+    }
+    return count;
+  }
+
+  openFileBtn.addEventListener('click', async () => {
+    if (supportsFSAccess) {
+      try {
+        const handles = await window.showOpenFilePicker({
+          multiple: true,
+          excludeAcceptAllOption: false,
+          types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.mdown', '.mkd'] } }],
+        });
+        let count = 0;
+        for (const handle of handles) count += await addFromHandle(handle, '');
+        statusEl.textContent = count ? `Loaded ${count} file(s).` : 'No .md files found in selection.';
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        // fall through to classic picker on unexpected errors
+      }
+    }
+    fileInput.click();
+  });
+
+  openFolderBtn.addEventListener('click', async () => {
+    if (supportsDirPicker) {
+      try {
+        const dirHandle = await window.showDirectoryPicker();
+        const count = await addFromHandle(dirHandle, '');
+        statusEl.textContent = count ? `Loaded ${count} file(s).` : 'No .md files found in folder.';
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    folderInput.click();
+  });
+
+  ['dragenter', 'dragover'].forEach(evt =>
+    mainEl.addEventListener(evt, e => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    })
+  );
+  ['dragleave', 'drop'].forEach(evt =>
+    mainEl.addEventListener(evt, e => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+    })
+  );
+
+  mainEl.addEventListener('drop', async e => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+    const items = e.dataTransfer.items;
+
+    if (items && items.length && items[0].getAsFileSystemHandle) {
+      let count = 0;
+      for (const item of items) {
+        const handle = await item.getAsFileSystemHandle();
+        if (handle) count += await addFromHandle(handle, '');
+      }
+      statusEl.textContent = count ? `Loaded ${count} file(s).` : 'No .md files found in drop.';
+      return;
+    }
+
+    const collected = [];
+
+    async function walk(entry, path) {
+      if (entry.isFile) {
+        await new Promise(resolve => {
+          entry.file(f => {
+            if (isMarkdown(f.name)) collected.push({ file: f, path: path + f.name });
+            resolve();
+          });
+        });
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const entries = await new Promise(resolve => reader.readEntries(resolve));
+        for (const child of entries) {
+          await walk(child, path + entry.name + '/');
+        }
+      }
+    }
+
+    if (items && items.length && items[0].webkitGetAsEntry) {
+      const entries = [...items].map(it => it.webkitGetAsEntry()).filter(Boolean);
+      for (const entry of entries) {
+        await walk(entry, '');
+      }
+      if (collected.length === 0) {
+        statusEl.textContent = 'No .md files found in drop.';
+        return;
+      }
+      collected.forEach(({ file, path }) => {
+        const reader = new FileReader();
+        reader.onload = () => addFile(path, reader.result);
+        reader.readAsText(file);
+      });
+      statusEl.textContent = `Loaded ${collected.length} file(s).`;
+    } else {
+      readFileObjects(e.dataTransfer.files);
+    }
+  });
+
+  // ---------- split-screen live edit ----------
+  function setSplitMode(on) {
+    splitMode = on;
+    mainEl.classList.toggle('split', splitMode);
+    editToggle.classList.toggle('active', splitMode);
+    saveBtn.style.display = splitMode && activeName ? 'flex' : 'none';
+    if (splitMode) editor.focus();
+  }
+
+  editToggle.addEventListener('click', () => {
+    if (!activeName) {
+      let name = 'untitled.md';
+      let n = 2;
+      while (files.has(name)) { name = `untitled-${n}.md`; n++; }
+      addFile(name, '# Untitled\n\nStart typing...\n');
+    }
+    if (!editAutoClosedOnce) {
+      editAutoClosedOnce = true;
+      autoManagePanel = false;
+      setFilePanelOpen(false);
+    }
+    setSplitMode(!splitMode);
+  });
+
+  editor.addEventListener('input', () => {
+    if (!activeName) return;
+    const text = editor.value;
+    const prev = files.get(activeName);
+    files.set(activeName, { text, handle: prev && prev.handle });
+    renderPreview(text);
+    updateGutter();
+    updateHighlight();
+  });
+
+  newFileBtn.addEventListener('click', () => {
+    let name = 'untitled.md';
+    let n = 2;
+    while (files.has(name)) { name = `untitled-${n}.md`; n++; }
+    addFile(name, '');
+    render(name);
+    if (!editAutoClosedOnce) {
+      editAutoClosedOnce = true;
+      autoManagePanel = false;
+      setFilePanelOpen(false);
+    }
+    setSplitMode(true);
+    editor.focus();
+  });
+
+  function downloadFallback(baseName, text) {
+    const blob = new Blob([text], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = baseName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    statusEl.textContent = `Saved ${baseName} to your Downloads (this browser can't overwrite the original file directly).`;
+  }
+
+  saveBtn.addEventListener('click', async () => {
+    if (!activeName) return;
+    const entry = files.get(activeName);
+    const baseName = activeName.split('/').pop();
+
+    if (supportsSaveAccess) {
+      try {
+        const opts = {
+          suggestedName: baseName,
+          types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.mdown', '.mkd'] } }],
+        };
+        // Start the save dialog in the same folder as the file being edited,
+        // so picking the same name triggers the browser's native overwrite prompt.
+        if (entry.handle) opts.startIn = entry.handle;
+        const handle = await window.showSaveFilePicker(opts);
+        const writable = await handle.createWritable();
+        await writable.write(entry.text);
+        await writable.close();
+        files.set(activeName, { text: entry.text, handle });
+        statusEl.textContent = `Saved ${handle.name}.`;
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          statusEl.textContent = 'Save cancelled.';
+          return;
+        }
+        // fall through to download fallback on unexpected errors
+      }
+    }
+    downloadFallback(baseName, entry.text);
+  });
+
+  // ---------- resizable split divider ----------
+  let dragging = false;
+  splitDivider.addEventListener('mousedown', e => {
+    dragging = true;
+    splitDivider.classList.add('dragging');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const rect = mainEl.getBoundingClientRect();
+    let pct = ((e.clientX - rect.left) / rect.width) * 100;
+    pct = Math.min(85, Math.max(15, pct));
+    editorPane.style.flex = `0 0 ${pct}%`;
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    splitDivider.classList.remove('dragging');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+
+  // Best-effort auto-load when served over http(s) (won't work over file://)
+  async function tryAutoLoad() {
+    if (location.protocol === 'file:') return;
+    const candidates = ['README.md', 'Readme.md', 'readme.md'];
+    for (const name of candidates) {
+      try {
+        const res = await fetch(name, { cache: 'no-store' });
+        if (res.ok) {
+          const text = await res.text();
+          addFile(name, text);
+          statusEl.textContent = `Auto-loaded ${name}.`;
+          return;
+        }
+      } catch (_) { /* ignore */ }
+    }
+  }
+
+  // Files embedded by the `mdr` CLI (see #mdr-data script tag), if present.
+  function loadEmbeddedData() {
+    const el = document.getElementById('mdr-data');
+    if (!el) return false;
+    const entries = JSON.parse(el.textContent);
+    entries.forEach(e => addFile(e.name, e.text));
+    statusEl.textContent = `Loaded ${entries.length} file(s) from mdr.`;
+    return true;
+  }
+
+  if (loadEmbeddedData()) {
+    // syncPanelForFileCount (run per file inside addFile) already opened the
+    // panel when 2+ files were loaded; only steal focus into it when it's visible.
+    if (filePanelOpen) fileSearch.focus();
+  } else if (window.__MDR_START_BLANK__) {
+    // `mdr` run with no arguments: jump straight into edit mode, ready to paste.
+    newFileBtn.click();
+  } else {
+    tryAutoLoad();
+  }
+})();
+</script>
+</body>
+</html>

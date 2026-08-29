@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""CLI: render one or more Markdown files in the browser via index.html.
+
+Usage:
+    mdr                # no args: opens straight into edit mode, ready to paste
+    mdr README.md
+    mdr *.md
+    mdr *              # non-.md files are silently ignored
+    mdr some_dir       # recurses into the directory for .md files
+
+By default mdr looks for assets/index.html next to the repo root
+(following symlinks, so this works when invoked via a ~/bin symlink).
+To point it somewhere else, set MDR_INDEX_HTML to the full path:
+    export MDR_INDEX_HTML=/path/to/index.html
+"""
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import webbrowser
+
+MD_EXTENSIONS = {".md", ".markdown", ".mdown", ".mkd"}
+
+
+def find_template_path():
+    override = os.environ.get("MDR_INDEX_HTML")
+    if override:
+        path = pathlib.Path(override).expanduser()
+    else:
+        path = pathlib.Path(__file__).resolve().parent.parent / "assets" / "index.html"
+    if not path.is_file():
+        print(f"mdr: index.html not found at {path}", file=sys.stderr)
+        print("mdr: set MDR_INDEX_HTML to its full path if you moved it", file=sys.stderr)
+        sys.exit(1)
+    return path
+
+
+def is_markdown(path: pathlib.Path) -> bool:
+    return path.suffix.lower() in MD_EXTENSIONS
+
+
+def collect(args):
+    entries = []
+    for arg in args:
+        p = pathlib.Path(arg)
+        if p.is_dir():
+            for f in sorted(p.rglob("*")):
+                if f.is_file() and is_markdown(f):
+                    entries.append((f"{p}/{f.relative_to(p)}", f))
+        elif p.is_file() and is_markdown(p):
+            entries.append((str(p), p))
+        # anything else (non-.md file, glob leftover, missing path) is silently skipped
+    return entries
+
+
+def open_page(injected_head):
+    template_path = find_template_path()
+    html = template_path.read_text(encoding="utf-8")
+    html = html.replace("</head>", f"{injected_head}\n</head>", 1)
+
+    tmp = tempfile.NamedTemporaryFile(
+        prefix="mdr-", suffix=".html", delete=False, mode="w", encoding="utf-8"
+    )
+    tmp.write(html)
+    tmp.close()
+
+    webbrowser.open(f"file://{tmp.name}")
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        open_page('<script>window.__MDR_START_BLANK__ = true;</script>')
+        return
+
+    matches = collect(args)
+    if not matches:
+        print("mdr: no .md files found among the given arguments", file=sys.stderr)
+        sys.exit(1)
+
+    entries = []
+    for name, path in matches:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            print(f"mdr: skipping {path}: {e}", file=sys.stderr)
+            continue
+        entries.append({"name": name, "text": text})
+
+    if not entries:
+        print("mdr: could not read any of the matched files", file=sys.stderr)
+        sys.exit(1)
+
+    data_json = json.dumps(entries).replace("</script>", "<\\/script>")
+    open_page(f'<script id="mdr-data" type="application/json">{data_json}</script>')
+
+
+if __name__ == "__main__":
+    main()
