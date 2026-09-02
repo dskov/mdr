@@ -15,12 +15,20 @@ by `assets/index.html`, not Python.
 ## Usage
 
 ```
-mdr                # no args: opens straight into edit mode, ready to paste
+mdr                          # no args: opens straight into edit mode, ready to paste
 mdr README.md
 mdr *.md
-mdr *              # non-.md files are silently ignored
-mdr some_dir       # recurses into the directory for .md files
+mdr *                        # non-.md files are silently ignored
+mdr some_dir                 # recurses into the directory for .md files
+mdr docs/GLOSSARY.md         # also loads any local .md files it links to/from
+mdr notes.md changelog.md    # multiple explicit files, opened into one sidebar
 ```
+
+Any Markdown link in an opened file that points to another local `.md` file is
+followed automatically, even if you didn't pass that file as an argument, so
+cross-referenced docs (e.g. a shared glossary) open correctly inside the viewer
+instead of 404ing. Click the 🖨️ icon to export the current file to PDF via
+your browser's print dialog.
 
 ## Install
 
