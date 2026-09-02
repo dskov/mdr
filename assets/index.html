@@ -511,6 +511,26 @@
     background: none;
   }
   #content-inner .mermaid svg { max-width: 100%; height: auto; }
+
+  @media print {
+    :root, :root[data-theme] {
+      --bg: #ffffff;
+      --fg: #1f2328;
+      --muted: #656d76;
+      --border: #d1d9e0;
+      --link: #0969da;
+      --code-bg: #f6f8fa;
+      --accent: #0969da;
+      --md-heading: #0550ae;
+      --md-strong: #953800;
+      --md-em: #6639ba;
+      --md-code: #116329;
+      --md-list-marker: #cf222e;
+    }
+    #sidebar, #path-bar, #editor-pane, #split-divider { display: none !important; }
+    #app, #main, #view-row, #content { display: block !important; height: auto !important; overflow: visible !important; }
+    #content-inner { max-width: none; margin: 0; padding: 0; }
+  }
 </style>
 </head>
 <body>
@@ -524,6 +544,7 @@
       <button id="new-file-btn" class="rail-btn" title="New file (paste markdown)">📝</button>
       <button id="edit-toggle" class="rail-btn" title="Edit / split view">✏️</button>
       <button id="save-btn" class="rail-btn" title="Save current file" style="display:none;">💾</button>
+      <button id="export-pdf-btn" class="rail-btn" title="Export to PDF (print)" style="display:none;">🖨️</button>
       <div id="rail-spacer"></div>
       <button id="files-toggle" class="rail-btn" title="Toggle file list">
         📚<span id="file-count-badge">0</span>
@@ -598,6 +619,7 @@
   const themeToggle = document.getElementById('theme-toggle');
   const editToggle = document.getElementById('edit-toggle');
   const saveBtn = document.getElementById('save-btn');
+  const exportPdfBtn = document.getElementById('export-pdf-btn');
   const filesToggle = document.getElementById('files-toggle');
   const fileCountBadge = document.getElementById('file-count-badge');
   const fileSearch = document.getElementById('file-search');
@@ -696,6 +718,29 @@
     renderMermaidBlocks();
   }
 
+  // Links between loaded files are resolved by the `mdr` CLI (see the
+  // `links` field on embedded entries) since it knows the real filesystem
+  // paths; the temp HTML file mdr opens lives elsewhere, so plain <a> hrefs
+  // to sibling .md files would otherwise 404.
+  contentInner.addEventListener('click', e => {
+    const a = e.target.closest('a');
+    if (!a) return;
+    const href = a.getAttribute('href');
+    const entry = activeName && files.get(activeName);
+    const links = entry && entry.links;
+    if (!links || !(href in links)) return;
+    const target = links[href];
+    if (!files.has(target)) return;
+    e.preventDefault();
+    render(target);
+    const hashIdx = href.indexOf('#');
+    if (hashIdx !== -1) {
+      const id = decodeURIComponent(href.slice(hashIdx + 1));
+      const el = id && document.getElementById(id);
+      if (el) el.scrollIntoView();
+    }
+  });
+
   // Lightweight regex-based Markdown syntax colouring for the raw editor
   // (structural line rules first, then inline rules on the remaining text).
   function highlightInline(escapedText) {
@@ -765,8 +810,17 @@
     pathBarText.textContent = name;
     pathBar.classList.add('visible');
     saveBtn.style.display = splitMode ? 'flex' : 'none';
+    exportPdfBtn.style.display = 'flex';
     highlightActive();
   }
+
+  exportPdfBtn.addEventListener('click', () => {
+    if (!activeName) return;
+    const prevTitle = document.title;
+    document.title = activeName.split('/').pop().replace(/\.(md|markdown|mdown|mkd)$/i, '');
+    window.print();
+    document.title = prevTitle;
+  });
 
   pathCopyBtn.addEventListener('click', async () => {
     if (!activeName) return;
@@ -797,9 +851,10 @@
     });
   }
 
-  function addFile(name, text, handle) {
+  function addFile(name, text, handle, links) {
     const isNew = !files.has(name);
-    files.set(name, { text, handle });
+    const prev = files.get(name);
+    files.set(name, { text, handle, links: links || (prev && prev.links) });
     if (isNew) {
       rebuildList();
       updateFileCountBadge();
@@ -1233,7 +1288,7 @@
     const el = document.getElementById('mdr-data');
     if (!el) return false;
     const entries = JSON.parse(el.textContent);
-    entries.forEach(e => addFile(e.name, e.text));
+    entries.forEach(e => addFile(e.name, e.text, null, e.links));
     statusEl.textContent = `Loaded ${entries.length} file(s) from mdr.`;
     return true;
   }

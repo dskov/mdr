@@ -16,11 +16,47 @@ To point it somewhere else, set MDR_INDEX_HTML to the full path:
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import webbrowser
 
 MD_EXTENSIONS = {".md", ".markdown", ".mdown", ".mkd"}
+
+# Matches inline Markdown links `[text](target)`, skipping image embeds `![alt](target)`.
+LINK_RE = re.compile(r'(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)')
+SCHEME_RE = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
+
+# Auto-loading follows a real link graph on disk (cycle-proof via a visited
+# set), but this caps runaway growth if that graph turns out to be huge.
+MAX_AUTO_LOADED_FILES = 500
+
+
+def iter_markdown_link_targets(text):
+    """Yield raw link targets from `text`, skipping fenced code blocks."""
+    in_fence = False
+    for line in text.splitlines():
+        if line.strip()[:3] in ("```", "~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        for m in LINK_RE.finditer(line):
+            yield m.group(1)
+
+
+def resolve_local_md_link(href, source_dir):
+    """Resolve a relative Markdown link to an existing local file, or None."""
+    if not href or href.startswith("#") or href.startswith("/") or SCHEME_RE.match(href):
+        return None
+    path_part = href.split("#", 1)[0]
+    if not path_part or pathlib.PurePosixPath(path_part).suffix.lower() not in MD_EXTENSIONS:
+        return None
+    try:
+        resolved = (source_dir / path_part).resolve()
+    except OSError:
+        return None
+    return resolved if resolved.is_file() else None
 
 
 def find_template_path():
@@ -79,18 +115,56 @@ def main():
         print("mdr: no .md files found among the given arguments", file=sys.stderr)
         sys.exit(1)
 
-    entries = []
+    loaded = {}  # resolved absolute Path -> {"name": display name, "text": text}
+    queue = []
     for name, path in matches:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError as e:
             print(f"mdr: skipping {path}: {e}", file=sys.stderr)
             continue
-        entries.append({"name": name, "text": text})
+        abspath = path.resolve()
+        if abspath not in loaded:
+            loaded[abspath] = {"name": name, "text": text}
+            queue.append(abspath)
 
-    if not entries:
+    # Follow relative Markdown links to sibling files that weren't passed as
+    # args (e.g. a shared glossary referenced from several docs), so those
+    # links resolve inside the viewer instead of 404ing against mdr's temp
+    # HTML file, which lives in a different directory than the source docs.
+    while queue and len(loaded) < MAX_AUTO_LOADED_FILES:
+        current = queue.pop(0)
+        for href in iter_markdown_link_targets(loaded[current]["text"]):
+            target = resolve_local_md_link(href, current.parent)
+            if target is None or target in loaded:
+                continue
+            try:
+                text = target.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            try:
+                display_name = str(target.relative_to(pathlib.Path.cwd()))
+            except ValueError:
+                display_name = str(target)
+            loaded[target] = {"name": display_name, "text": text}
+            queue.append(target)
+
+    if not loaded:
         print("mdr: could not read any of the matched files", file=sys.stderr)
         sys.exit(1)
+
+    name_by_path = {p: e["name"] for p, e in loaded.items()}
+    entries = []
+    for abspath, e in loaded.items():
+        entry = {"name": e["name"], "text": e["text"]}
+        links = {}
+        for href in iter_markdown_link_targets(e["text"]):
+            target = resolve_local_md_link(href, abspath.parent)
+            if target in name_by_path:
+                links[href] = name_by_path[target]
+        if links:
+            entry["links"] = links
+        entries.append(entry)
 
     data_json = json.dumps(entries).replace("</script>", "<\\/script>")
     open_page(f'<script id="mdr-data" type="application/json">{data_json}</script>')

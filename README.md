@@ -4,7 +4,7 @@
 
 A tiny CLI that opens Markdown files in your browser through a single self-contained
 `index.html` viewer: sidebar file list, GitHub-flavored rendering, Mermaid diagrams,
-and light/dark themes.
+light/dark themes, and PDF export via the browser's print dialog.
 
 ## Requirements
 
