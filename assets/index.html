@@ -64,6 +64,7 @@
   html, body {
     margin: 0;
     height: 100%;
+    overflow: hidden;
     background: var(--bg);
     color: var(--fg);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
@@ -245,6 +246,27 @@
   }
   .file-item.active .file-item-snippet { color: inherit; opacity: 0.8; }
   .file-item-snippet mark {
+    background: none;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .file-item-path {
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    /* Absolute paths are long and the match (a folder name) is usually near
+       the end, closest to the filename — truncate from the start instead of
+       the end so it stays visible rather than getting clipped off-screen. */
+    direction: rtl;
+    text-align: left;
+    unicode-bidi: plaintext;
+  }
+  .file-item.active .file-item-path { color: inherit; opacity: 0.8; }
+  .file-item-path mark {
     background: none;
     color: var(--accent);
     font-weight: 700;
@@ -528,7 +550,7 @@
       --md-list-marker: #cf222e;
     }
     #sidebar, #path-bar, #editor-pane, #split-divider { display: none !important; }
-    #app, #main, #view-row, #content { display: block !important; height: auto !important; overflow: visible !important; }
+    html, body, #app, #main, #view-row, #content { display: block !important; height: auto !important; overflow: visible !important; }
     #content-inner { max-width: none; margin: 0; padding: 0; }
   }
 </style>
@@ -851,10 +873,14 @@
     });
   }
 
-  function addFile(name, text, handle, links) {
+  function addFile(name, text, handle, links, path) {
     const isNew = !files.has(name);
     const prev = files.get(name);
-    files.set(name, { text, handle, links: links || (prev && prev.links) });
+    files.set(name, {
+      text, handle,
+      links: links || (prev && prev.links),
+      path: path || (prev && prev.path),
+    });
     if (isNew) {
       rebuildList();
       updateFileCountBadge();
@@ -919,15 +945,38 @@
     return { html: `${before}<mark>${match}</mark>${after}`, count };
   }
 
+  // Highlights the first literal, case-insensitive occurrence of `query` in
+  // `text` (no truncation — used for short strings like a directory path).
+  function highlightSubstring(text, query) {
+    const idx = text.toLowerCase().indexOf(query.toLowerCase());
+    if (idx === -1) return escapeHtml(text);
+    const before = escapeHtml(text.slice(0, idx));
+    const match = escapeHtml(text.slice(idx, idx + query.length));
+    const after = escapeHtml(text.slice(idx + query.length));
+    return `${before}<mark>${match}</mark>${after}`;
+  }
+
   function computeVisibleEntries(query) {
     const q = query.trim();
     const names = [...files.keys()];
     if (!q) {
-      return names.sort().map(name => ({ name, snippetHtml: null }));
+      return names.sort().map(name => ({ name, snippetHtml: null, pathHtml: null }));
     }
     const results = [];
     for (const name of names) {
-      const nameScore = fuzzyScore(q, name);
+      let nameScore = fuzzyScore(q, name);
+      // Also match on the file's real filesystem path (mdr CLI only — not
+      // set for browser-opened files), so a folder name like "compliance"
+      // shortlists every file under it even when that folder isn't part of
+      // the displayed name.
+      const fullPath = files.get(name).path;
+      let pathHtml = null;
+      if (fullPath) {
+        const pathScore = fuzzyScore(q, fullPath);
+        if (pathScore !== null && (nameScore === null || pathScore > nameScore)) nameScore = pathScore;
+        const dirPath = fullPath.split('/').slice(0, -1).join('/');
+        if (dirPath) pathHtml = highlightSubstring(dirPath, q);
+      }
       let snippetHtml = null;
       let matchCount = 0;
       if (q.length >= 2) {
@@ -935,7 +984,7 @@
         if (snip) { snippetHtml = snip.html; matchCount = snip.count; }
       }
       if (nameScore !== null || snippetHtml !== null) {
-        results.push({ name, nameScore, snippetHtml, matchCount });
+        results.push({ name, nameScore, snippetHtml, matchCount, pathHtml });
       }
     }
     results.sort((a, b) => {
@@ -962,15 +1011,21 @@
       fileListEl.appendChild(none);
       return;
     }
-    for (const { name, snippetHtml, matchCount } of entries) {
+    for (const { name, snippetHtml, matchCount, pathHtml } of entries) {
       const el = document.createElement('div');
-      el.className = snippetHtml !== null ? 'file-item has-snippet' : 'file-item';
+      el.className = (snippetHtml !== null || pathHtml !== null) ? 'file-item has-snippet' : 'file-item';
       el.dataset.name = name;
       el.title = name;
       const nameDiv = document.createElement('div');
       nameDiv.className = 'file-item-name';
       nameDiv.textContent = name;
       el.appendChild(nameDiv);
+      if (pathHtml !== null) {
+        const pathDiv = document.createElement('div');
+        pathDiv.className = 'file-item-path';
+        pathDiv.innerHTML = pathHtml;
+        el.appendChild(pathDiv);
+      }
       if (snippetHtml !== null) {
         const snippetDiv = document.createElement('div');
         snippetDiv.className = 'file-item-snippet';
@@ -1288,7 +1343,7 @@
     const el = document.getElementById('mdr-data');
     if (!el) return false;
     const entries = JSON.parse(el.textContent);
-    entries.forEach(e => addFile(e.name, e.text, null, e.links));
+    entries.forEach(e => addFile(e.name, e.text, null, e.links, e.path));
     statusEl.textContent = `Loaded ${entries.length} file(s) from mdr.`;
     return true;
   }

@@ -156,7 +156,7 @@ def main():
     name_by_path = {p: e["name"] for p, e in loaded.items()}
     entries = []
     for abspath, e in loaded.items():
-        entry = {"name": e["name"], "text": e["text"]}
+        entry = {"name": e["name"], "text": e["text"], "path": str(abspath)}
         links = {}
         for href in iter_markdown_link_targets(e["text"]):
             target = resolve_local_md_link(href, abspath.parent)
