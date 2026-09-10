@@ -560,7 +560,7 @@
   <div id="sidebar">
     <div id="rail">
       <div id="rail-logo" title="MD Reader">📖</div>
-      <button id="theme-toggle" class="rail-btn" title="Toggle dark mode">🌙</button>
+      <button id="theme-toggle" class="rail-btn" title="Theme: System">🖥️</button>
       <button id="open-file-btn" class="rail-btn" title="Open file(s)">📄</button>
       <button id="open-folder-btn" class="rail-btn" title="Open folder">📁</button>
       <button id="new-file-btn" class="rail-btn" title="New file (paste markdown)">📝</button>
@@ -666,29 +666,41 @@
   marked.setOptions({ gfm: true, breaks: false });
 
   // ---------- theme ----------
+  // Three modes cycle in order: system (follows OS, default on first launch) -> light -> dark -> system...
+  const THEME_ICONS = { system: '🖥️', light: '☀️', dark: '🌙' };
+  const THEME_ORDER = ['system', 'light', 'dark'];
+  let themeMode = 'system';
+
   function systemPrefersDark() {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   }
   function isDarkActive() {
-    const explicit = document.documentElement.getAttribute('data-theme');
-    return explicit ? explicit === 'dark' : systemPrefersDark();
+    return themeMode === 'system' ? systemPrefersDark() : themeMode === 'dark';
   }
   function applyThemeIcon() {
-    themeToggle.textContent = isDarkActive() ? '☀️' : '🌙';
+    themeToggle.textContent = THEME_ICONS[themeMode];
+    themeToggle.title = `Theme: ${themeMode[0].toUpperCase()}${themeMode.slice(1)}`;
+  }
+  function setThemeMode(mode, persist) {
+    themeMode = mode;
+    if (mode === 'system') {
+      document.documentElement.removeAttribute('data-theme');
+    } else {
+      document.documentElement.setAttribute('data-theme', mode);
+    }
+    if (persist) {
+      try { localStorage.setItem('mdr-theme', mode); } catch (_) { /* ignore */ }
+    }
+    applyThemeIcon();
   }
   function initTheme() {
     let saved = null;
     try { saved = localStorage.getItem('mdr-theme'); } catch (_) { /* ignore */ }
-    if (saved === 'light' || saved === 'dark') {
-      document.documentElement.setAttribute('data-theme', saved);
-    }
-    applyThemeIcon();
+    setThemeMode(THEME_ORDER.includes(saved) ? saved : 'system', false);
   }
   themeToggle.addEventListener('click', () => {
-    const next = isDarkActive() ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('mdr-theme', next); } catch (_) { /* ignore */ }
-    applyThemeIcon();
+    const next = THEME_ORDER[(THEME_ORDER.indexOf(themeMode) + 1) % THEME_ORDER.length];
+    setThemeMode(next, true);
     // Mermaid bakes colors into the SVG at render time, so re-render to match.
     if (activeName) renderPreview(files.get(activeName).text);
   });
